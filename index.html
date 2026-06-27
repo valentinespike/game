@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>가위바위보 게임</title>
+  <style>
+    /* ===== 기본 레이아웃 ===== */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* 폭죽 캔버스: 화면 전체를 덮되 마우스 클릭은 아래로 통과 */
+    #confettiCanvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 9999;
+    }
+    body {
+      font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      padding: 20px;
+    }
+    .game {
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(10px);
+      border-radius: 24px;
+      padding: 32px;
+      width: 100%;
+      max-width: 480px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+      text-align: center;
+    }
+    h1 { font-size: 28px; margin-bottom: 8px; }
+    .subtitle { opacity: 0.8; font-size: 14px; margin-bottom: 24px; }
+
+    /* ===== 진행 상태 표시 ===== */
+    .attack-status {
+      font-size: 15px;
+      font-weight: bold;
+      padding: 8px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.2);
+      margin-bottom: 16px;
+    }
+
+    /* ===== 점수판 ===== */
+    .scoreboard {
+      display: flex;
+      justify-content: space-around;
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 24px;
+    }
+    .score-box .label { font-size: 13px; opacity: 0.8; }
+    .score-box .value { font-size: 36px; font-weight: bold; transition: transform 0.15s; }
+    .score-box .value.bump { transform: scale(1.4); }
+
+    /* ===== 대결 화면 ===== */
+    .battle {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      margin-bottom: 16px;
+      min-height: 90px;
+    }
+    .hand { font-size: 56px; transition: transform 0.2s; }
+    .vs { font-size: 20px; font-weight: bold; opacity: 0.7; }
+    .shake { animation: shake 0.4s; }
+    @keyframes shake {
+      0%, 100% { transform: translateY(0); }
+      25% { transform: translateY(-12px); }
+      50% { transform: translateY(0); }
+      75% { transform: translateY(-8px); }
+    }
+
+    /* ===== 결과 메시지 ===== */
+    .result {
+      font-size: 22px;
+      font-weight: bold;
+      min-height: 30px;
+      margin-bottom: 24px;
+    }
+    .result.win  { color: #4ade80; }
+    .result.lose { color: #f87171; }
+    .result.draw { color: #fbbf24; }
+
+    /* ===== 선택 버튼 ===== */
+    .choices { display: flex; gap: 12px; justify-content: center; margin-bottom: 20px; }
+    .choice-btn {
+      flex: 1;
+      font-size: 40px;
+      padding: 16px 0;
+      border: none;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.18);
+      cursor: pointer;
+      transition: transform 0.1s, background 0.2s;
+    }
+    .choice-btn:hover { background: rgba(255, 255, 255, 0.32); transform: translateY(-4px); }
+    .choice-btn:active { transform: scale(0.92); }
+    .choice-name { display: block; font-size: 13px; margin-top: 4px; }
+
+    .reset-btn {
+      background: rgba(0, 0, 0, 0.25);
+      color: #fff;
+      border: none;
+      padding: 10px 24px;
+      border-radius: 12px;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .reset-btn:hover { background: rgba(0, 0, 0, 0.4); }
+  </style>
+</head>
+<body>
+  <!-- 폭죽 효과용 캔버스 (화면 전체를 덮고 클릭은 통과시킴) -->
+  <canvas id="confettiCanvas"></canvas>
+
+  <div class="game">
+    <h1>✊ 가위바위보 → 묵찌빠 ✌️</h1>
+    <p class="subtitle">가위바위보로 시작! 승자가 공격권을 잡고 묵찌빠로 이어집니다.</p>
+
+    <!-- 진행 상태 표시 (공격권 등) -->
+    <div class="attack-status" id="attackStatus"></div>
+
+    <!-- 점수판 -->
+    <div class="scoreboard">
+      <div class="score-box">
+        <div class="label">나</div>
+        <div class="value" id="playerScore">0</div>
+      </div>
+      <div class="score-box">
+        <div class="label">무승부</div>
+        <div class="value" id="drawScore">0</div>
+      </div>
+      <div class="score-box">
+        <div class="label">컴퓨터</div>
+        <div class="value" id="computerScore">0</div>
+      </div>
+    </div>
+
+    <!-- 대결 화면 -->
+    <div class="battle">
+      <div class="hand" id="playerHand">❔</div>
+      <div class="vs">VS</div>
+      <div class="hand" id="computerHand">❔</div>
+    </div>
+
+    <!-- 결과 -->
+    <div class="result" id="result">손을 골라보세요!</div>
+
+    <!-- 선택 버튼 -->
+    <div class="choices">
+      <button class="choice-btn" data-choice="rock">✊<span class="choice-name">바위</span></button>
+      <button class="choice-btn" data-choice="scissors">✌️<span class="choice-name">가위</span></button>
+      <button class="choice-btn" data-choice="paper">✋<span class="choice-name">보</span></button>
+    </div>
+
+    <button class="reset-btn" id="resetBtn">점수 초기화</button>
+  </div>
+
+  <script>
+    // ===== 폭죽(컨페티) 엔진 =====
+    const confettiCanvas = document.getElementById("confettiCanvas");
+    const ctx = confettiCanvas.getContext("2d");
+    let particles = [];      // 현재 살아있는 폭죽 조각들
+    let animationId = null;  // requestAnimationFrame 핸들
+
+    // 캔버스 해상도를 화면 크기에 맞춤
+    function resizeCanvas() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+    }
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas);
+
+    const CONFETTI_COLORS = [
+      "#f87171", "#fbbf24", "#4ade80", "#60a5fa", "#c084fc", "#f472b6",
+      "#facc15", "#34d399", "#38bdf8", "#fb7185", "#a78bfa", "#fde047",
+    ];
+    const SHAPES = ["square", "circle", "star", "streamer"];
+
+    // ===== 효과음 (Web Audio API로 합성, 외부 파일 불필요) =====
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    // 폭죽 터지는 소리: "펑!"(저음 붐) + 화르륵(노이즈 크래클) + 휘파람 꼬리
+    function playFireworkSound() {
+      const ac = getAudioCtx();
+      const now = ac.currentTime;
+
+      // 1) 저음 "펑" — 주파수가 빠르게 떨어지는 사인파
+      const boom = ac.createOscillator();
+      const boomGain = ac.createGain();
+      boom.type = "sine";
+      boom.frequency.setValueAtTime(180, now);
+      boom.frequency.exponentialRampToValueAtTime(40, now + 0.25);
+      boomGain.gain.setValueAtTime(0.6, now);
+      boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      boom.connect(boomGain).connect(ac.destination);
+      boom.start(now); boom.stop(now + 0.35);
+
+      // 2) 화르륵 크래클 — 화이트노이즈 버스트를 하이패스 필터로
+      const dur = 0.6;
+      const buffer = ac.createBuffer(1, ac.sampleRate * dur, ac.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        // 뒤로 갈수록 잦아드는 노이즈
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2);
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buffer;
+      const hp = ac.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 1000;
+      const noiseGain = ac.createGain();
+      noiseGain.gain.setValueAtTime(0.35, now + 0.02);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(hp).connect(noiseGain).connect(ac.destination);
+      noise.start(now + 0.02);
+
+      // 3) 반짝이는 꼬리음 — 고음 사인파 두어 개
+      [880, 1320].forEach((f, idx) => {
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.type = "triangle";
+        o.frequency.setValueAtTime(f, now + 0.05 + idx * 0.04);
+        g.gain.setValueAtTime(0.12, now + 0.05 + idx * 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.4 + idx * 0.04);
+        o.connect(g).connect(ac.destination);
+        o.start(now + 0.05 + idx * 0.04); o.stop(now + 0.45 + idx * 0.04);
+      });
+    }
+
+    // 한 곳에서 터지는 폭죽 한 송이(원형 방사)
+    function burstAt(originX, originY, count) {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 3 + Math.random() * 9;
+        particles.push({
+          x: originX,
+          y: originY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 3,   // 살짝 위로 솟구치게
+          size: 4 + Math.random() * 8,
+          color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+          shape: SHAPES[Math.floor(Math.random() * SHAPES.length)],
+          rotation: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 0.4,
+          life: 1,
+          decay: 0.008 + Math.random() * 0.01,
+          twinkle: Math.random() * Math.PI * 2,    // 반짝임 위상
+        });
+      }
+    }
+
+    // 화면 곳곳에서 여러 발을 연속으로 터뜨림 (불꽃놀이처럼)
+    function launchConfetti() {
+      playFireworkSound();
+      const W = confettiCanvas.width;
+      const H = confettiCanvas.height;
+
+      // 1차: 좌/중앙/우 동시 발사 (풍성하게)
+      [W * 0.2, W * 0.5, W * 0.8].forEach((x) => burstAt(x, H * 0.32, 90));
+
+      // 2차/3차: 살짝 시차를 두고 무작위 위치에서 추가 폭죽 + 소리
+      const extraBursts = 4;
+      for (let n = 1; n <= extraBursts; n++) {
+        setTimeout(() => {
+          const x = W * (0.15 + Math.random() * 0.7);
+          const y = H * (0.2 + Math.random() * 0.3);
+          burstAt(x, y, 70);
+          playFireworkSound();
+          if (!animationId) animationId = requestAnimationFrame(updateConfetti);
+        }, n * 220);
+      }
+
+      if (!animationId) animationId = requestAnimationFrame(updateConfetti);
+    }
+
+    // 별 모양 그리기 헬퍼
+    function drawStar(c, r) {
+      c.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const outer = (Math.PI / 2.5) * i - Math.PI / 2;
+        const inner = outer + Math.PI / 5;
+        c.lineTo(Math.cos(outer) * r, Math.sin(outer) * r);
+        c.lineTo(Math.cos(inner) * r * 0.45, Math.sin(inner) * r * 0.45);
+      }
+      c.closePath();
+      c.fill();
+    }
+
+    // 매 프레임마다 폭죽 조각을 갱신/그리기
+    function updateConfetti() {
+      ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      particles.forEach((p) => {
+        p.vy += 0.13;          // 중력
+        p.vx *= 0.99;          // 공기 저항
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rotation += p.spin;
+        p.life -= p.decay;     // 서서히 소멸
+        p.twinkle += 0.3;
+
+        // 반짝임: 알파를 미세하게 흔들어 빛나게
+        const sparkle = 0.7 + 0.3 * Math.sin(p.twinkle);
+        ctx.save();
+        ctx.globalAlpha = Math.max(p.life, 0) * sparkle;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;   // 빛나는 글로우
+        ctx.shadowBlur = 8;
+
+        const s = p.size;
+        if (p.shape === "circle") {
+          ctx.beginPath();
+          ctx.arc(0, 0, s / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.shape === "star") {
+          drawStar(ctx, s * 0.7);
+        } else if (p.shape === "streamer") {
+          ctx.fillRect(-s / 4, -s, s / 2, s * 2);   // 길쭉한 리본
+        } else {
+          ctx.fillRect(-s / 2, -s / 2, s, s);        // 사각형
+        }
+        ctx.restore();
+      });
+
+      // 수명이 다한 조각 제거
+      particles = particles.filter((p) => p.life > 0 && p.y < confettiCanvas.height + 30);
+
+      if (particles.length > 0) {
+        animationId = requestAnimationFrame(updateConfetti);
+      } else {
+        ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        animationId = null;
+      }
+    }
+
+    // ===== 게임 데이터 =====
+    const HANDS = {
+      rock:     { emoji: "✊", name: "바위" },
+      scissors: { emoji: "✌️", name: "가위" },
+      paper:    { emoji: "✋", name: "보" },
+    };
+    // 각 선택이 이기는 상대 (key가 value를 이김)
+    const BEATS = { rock: "scissors", scissors: "paper", paper: "rock" };
+
+    // ===== 점수 / 진행 상태 =====
+    let scores = { player: 0, draw: 0, computer: 0 };
+    let phase = "rps";       // "rps"(공격권 가리기) | "mukjjippa"(묵찌빠 진행 중)
+    let attacker = null;     // 공격권: null | "player" | "computer"
+
+    // ===== DOM 참조 =====
+    const playerHandEl   = document.getElementById("playerHand");
+    const computerHandEl = document.getElementById("computerHand");
+    const resultEl       = document.getElementById("result");
+    const playerScoreEl  = document.getElementById("playerScore");
+    const drawScoreEl    = document.getElementById("drawScore");
+    const computerScoreEl= document.getElementById("computerScore");
+    const attackStatusEl = document.getElementById("attackStatus");
+
+    // ===== 점수판 갱신 + 강조 애니메이션 =====
+    function bump(el) {
+      el.classList.add("bump");
+      setTimeout(() => el.classList.remove("bump"), 150);
+    }
+
+    // ===== 공용 헬퍼 =====
+    // 컴퓨터의 무작위 선택
+    function randomHand() {
+      const keys = Object.keys(HANDS);
+      return keys[Math.floor(Math.random() * keys.length)];
+    }
+
+    // 양손 즉시 표시 + 흔들기 애니메이션
+    function showHands(playerChoice, computerChoice) {
+      playerHandEl.textContent   = HANDS[playerChoice].emoji;
+      computerHandEl.textContent = HANDS[computerChoice].emoji;
+      playerHandEl.classList.remove("shake");
+      computerHandEl.classList.remove("shake");
+      void playerHandEl.offsetWidth; // 애니메이션 재시작 트릭
+      playerHandEl.classList.add("shake");
+      computerHandEl.classList.add("shake");
+    }
+
+    // 결과 메시지 + 색상 적용
+    function setResult(message, cssClass) {
+      resultEl.textContent = message;
+      resultEl.className = "result " + cssClass;
+    }
+
+    // 한 번의 손 비교 결과: "win"(플레이어 승) | "lose" | "draw"
+    function judge(playerChoice, computerChoice) {
+      if (playerChoice === computerChoice) return "draw";
+      return BEATS[playerChoice] === computerChoice ? "win" : "lose";
+    }
+
+    // 점수판 숫자 동기화
+    function syncScores() {
+      playerScoreEl.textContent   = scores.player;
+      drawScoreEl.textContent     = scores.draw;
+      computerScoreEl.textContent = scores.computer;
+    }
+
+    // ===== 진행 상태 안내문 =====
+    // phase: "rps"   → 가위바위보로 공격권을 가리는 단계
+    //        "mukjjippa" → 공격권이 정해져 묵찌빠를 진행하는 단계
+    function updateAttackStatus() {
+      if (phase === "rps") {
+        attackStatusEl.textContent = "✊✌️✋ 가위바위보! 이긴 쪽이 공격권을 잡아요";
+      } else if (attacker === "player") {
+        attackStatusEl.textContent = "🔥 내가 공격권! (같은 손을 내면 최종 승리)";
+      } else {
+        attackStatusEl.textContent = "🛡️ 컴퓨터 공격권! (같은 손이 나오면 집니다)";
+      }
+    }
+
+    // 한 판(매치) 종료 → 점수 반영 후 다시 가위바위보 단계로
+    function endMatch(playerWon) {
+      if (playerWon) {
+        setResult("묵찌빠! 최종 승리! 🎉", "win");
+        scores.player++; bump(playerScoreEl);
+        launchConfetti();
+      } else {
+        setResult("묵찌빠! 최종 패배... 😢", "lose");
+        scores.computer++; bump(computerScoreEl);
+      }
+      syncScores();
+      phase = "rps";       // 다음 매치는 다시 공격권 가리기부터
+      attacker = null;
+      updateAttackStatus();
+    }
+
+    // ===== 한 판 진행 =====
+    function play(playerChoice) {
+      const computerChoice = randomHand();
+      showHands(playerChoice, computerChoice);
+      const outcome = judge(playerChoice, computerChoice);
+
+      // 1단계: 가위바위보 — 공격권 결정 (비기면 다시)
+      if (phase === "rps") {
+        if (outcome === "draw") {
+          setResult("비겼다! 다시 한 번! ✊✌️✋", "draw");
+          scores.draw++; bump(drawScoreEl); syncScores();
+        } else if (outcome === "win") {
+          phase = "mukjjippa"; attacker = "player";
+          setResult("이겼다! 공격권 획득 → 묵찌빠 시작! 🔥", "win");
+        } else {
+          phase = "mukjjippa"; attacker = "computer";
+          setResult("졌다! 컴퓨터 공격권 → 묵찌빠 시작! 🛡️", "lose");
+        }
+        updateAttackStatus();
+        return;
+      }
+
+      // 2단계: 묵찌빠 진행 중
+      if (outcome === "draw") {
+        // 같은 손 → 현재 공격권자가 최종 승리
+        endMatch(attacker === "player");
+      } else {
+        // 다른 손 → 그 판의 승자가 공격권을 가져가며 계속
+        const roundWinner = outcome === "win" ? "player" : "computer";
+        attacker = roundWinner;
+        if (roundWinner === "player") {
+          setResult("공격권 가져왔다! 계속! 🔥", "win");
+        } else {
+          setResult("공격권 넘어갔다! 막아라! 🛡️", "lose");
+        }
+        updateAttackStatus();
+      }
+    }
+
+    // ===== 이벤트 연결 =====
+    document.querySelectorAll(".choice-btn").forEach((btn) => {
+      btn.addEventListener("click", () => play(btn.dataset.choice));
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      scores = { player: 0, draw: 0, computer: 0 };
+      phase = "rps";
+      attacker = null;
+      syncScores();
+      playerHandEl.textContent = computerHandEl.textContent = "❔";
+      updateAttackStatus();
+      setResult("가위바위보로 시작하세요!", "");
+    });
+
+    // 첫 진입 시 상태 안내 표시
+    updateAttackStatus();
+  </script>
+</body>
+</html>
